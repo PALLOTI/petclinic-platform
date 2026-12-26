@@ -1,0 +1,57 @@
+# Prod overlay (PETPLAT-46, PETPLAT-47). Spec: docs/technical-spec.md#prod-overlay-k8soverlaysprod
+# Settings are documented in k8s/overlays/README.md and map to helm-values/prod.yaml (E-16).
+#
+# Prod differences from base: namespace petclinic-prod, replica counts per spec, HPA (hpa.yaml).
+# Prod deploys are ArgoCD manual sync (CLAUDE.md), so this overlay is never auto-applied.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: petclinic-prod
+
+resources:
+  - ../../base
+  - hpa.yaml
+  - pdb.yaml
+
+labels:
+  - pairs:
+      environment: prod
+    includeSelectors: false
+    includeTemplates: true
+
+# Replica counts from the spec overlay table. The HPA overrides these for the autoscaled services.
+replicas:
+  - name: config-server
+    count: 2
+  - name: discovery-server
+    count: 2
+  - name: api-gateway
+    count: 2
+  - name: customers-service
+    count: 2
+  - name: visits-service
+    count: 2
+  - name: vets-service
+    count: 2
+  - name: genai-service
+    count: 1
+  - name: admin-server
+    count: 1
+
+images:
+  - name: ACCOUNT_ID.dkr.ecr.eu-central-1.amazonaws.com/petclinic-ENV/config-server
+    newName: ACCOUNT_ID.dkr.ecr.eu-central-1.amazonaws.com/petclinic-prod/config-server
+  - name: ACCOUNT_ID.dkr.ecr.eu-central-1.amazonaws.com/petclinic-ENV/discovery-server
+    newName: ACCOUNT_ID.dkr.ecr.eu-central-1.amazonaws.com/petclinic-prod/discovery-server
+  - name: ACCOUNT_ID.dkr.ecr.eu-central-1.amazonaws.com/petclinic-ENV/api-gateway
+    newName: ACCOUNT_ID.dkr.ecr.eu-central-1.amazonaws.com/petclinic-prod/api-gateway
+  - name: ACCOUNT_ID.dkr.ecr.eu-central-1.amazonaws.com/petclinic-ENV/customers-service
+    newName: ACCOUNT_ID.dkr.ecr.eu-central-1.amazonaws.com/petclinic-prod/customers-service
+  - name: ACCOUNT_ID.dkr.ecr.eu-central-1.amazonaws.com/petclinic-ENV/visits-service
+    newName: ACCOUNT_ID.dkr.ecr.eu-central-1.amazonaws.com/petclinic-prod/visits-service
+  - name: ACCOUNT_ID.dkr.ecr.eu-central-1.amazonaws.com/petclinic-ENV/vets-service
+    newName: ACCOUNT_ID.dkr.ecr.eu-central-1.amazonaws.com/petclinic-prod/vets-service
+  - name: ACCOUNT_ID.dkr.ecr.eu-central-1.amazonaws.com/petclinic-ENV/genai-service
+    newName: ACCOUNT_ID.dkr.ecr.eu-central-1.amazonaws.com/petclinic-prod/genai-service
+  - name: ACCOUNT_ID.dkr.ecr.eu-central-1.amazonaws.com/petclinic-ENV/admin-server
+    newName: ACCOUNT_ID.dkr.ecr.eu-central-1.amazonaws.com/petclinic-prod/admin-server

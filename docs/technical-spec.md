@@ -158,6 +158,7 @@ Four security groups per environment. Security groups are the **primary access c
 | Inter-node communication | Ingress | All | All | Self (EKS Node SG) |
 | Kubelet API from cluster | Ingress | TCP | 10250 | EKS Cluster SG |
 | NodePort services | Ingress | TCP | 30000-32767 | ALB SG |
+| App port, target-type ip (added, see [DNS deviations](#implementation-deviations-petplat-28-to-petplat-31)) | Ingress | TCP | 8080 | ALB SG |
 | All outbound | Egress | All | All | `0.0.0.0/0` |
 
 ### RDS Security Group
@@ -317,7 +318,7 @@ ECR Private: 500 MB free tier, then $0.10/GB/month. With 8 services at ~200 MB e
 |-----------|-----|------|
 | Engine | MySQL 8.0 | MySQL 8.0 |
 | Instance Class | `db.t4g.micro` | `db.t4g.micro` |
-| Multi-AZ | `false` | `false` (single-AZ, cost optimization for learning) |
+| Multi-AZ | `false` | `false` (single-AZ, c ost optimization for learning) |
 | Allocated Storage | 20 GB | 20 GB |
 | Max Allocated Storage (autoscaling) | 20 GB | 20 GB |
 | Storage Type | `gp2` | `gp2` |
@@ -507,6 +508,25 @@ alb.ingress.kubernetes.io/healthcheck-port: "8080"
 | `/` | `api-gateway` | 8080 |
 
 All routing to backend services is handled by the API Gateway (Spring Cloud Gateway), not by the ALB Ingress.
+
+### Implementation Deviations (PETPLAT-28 to PETPLAT-31)
+
+The following decisions override or extend the sections above. Each is also noted in the code.
+
+| # | Spec says | Implemented | Reason |
+|---|-----------|-------------|--------|
+| 1 | Route 53 hosted zone created by the `dns` module (`aws_route53_zone`) | Zone looked up with `data "aws_route53_zone"` by `hosted_zone_id`. Never created or destroyed by Terraform | The zone was created manually and Namecheap delegates to it. Destroying it would break delegation. Namecheap is managed by hand |
+| 2 | Module input `domain_name` | Inputs `hosted_zone_id` and `app_hostname` (per environment) | Zone is looked up by ID; the FQDN is per environment |
+| 3 | ALB DNS record: not prescribed (ExternalDNS or Terraform) | Alias A record in Terraform, target from `data "aws_lb"` by name, gated by `create_alb_record` | The ALB exists only after the Ingress is applied. A fixed name (`{project}-{env}-alb`) makes the lookup possible. Avoids an extra controller and IRSA role. First apply uses `create_alb_record = false` |
+| 4 | Ingress uses `kubernetes.io/ingress.class: alb` annotation | `spec.ingressClassName: alb` | Annotation is deprecated. The `alb` IngressClass is created by the controller chart |
+| 5 | Chart repo `eks.amazonaws.com/charts` | Repo `https://aws.github.io/eks-charts` | Official upstream chart repository |
+| 6 | Node SG has no 8080 ingress from ALB (open issue OBS-001) | Added node SG ingress TCP 8080 from ALB SG (`node_app_from_alb`) | Required for `target-type: ip` (traffic and health checks go to pod IPs on 8080 with VPC CNI, which uses the node SG) |
+| 7 | Ingress annotations list (no ALB SG reference, no ALB name) | Added `alb.ingress.kubernetes.io/security-groups` (Terraform ALB SG) and `load-balancer-name` | Use the Terraform-managed ALB SG instead of a controller-created one. A fixed ALB name lets the dns module find it |
+| 8 | Ingress manifest path only | `k8s/base/ingress/ingress.yaml` is a template. Placeholders (`NAMESPACE`, `APP_HOSTNAME`, `ACM_CERTIFICATE_ARN`, `ALB_SECURITY_GROUP_ID`, `ALB_NAME`) are rendered with `envsubst` before `kubectl apply` | Raw YAML cannot take parameters. The repo has no Kustomize or Helm for this manifest |
+| 9 | Subnet tags: `kubernetes.io/role/elb` (public) and `internal-elb` (private) | `role/elb=1` and `cluster/{name}=shared` on public subnets. No `internal-elb` tag | All subnets are public (ADR-0001). No private subnets exist |
+| 10 | LB controller chart version not pinned in the spec | Chart `3.8.0` (controller v3.8.0). IAM policy is the upstream `docs/install/iam_policy.json` at tag `v3.8.0`, stored in `terraform/modules/eks/policies/`. CRDs come from the same chart version | Chart and policy must match. Change both together |
+| 12 | ACM certificate for wildcard `*.{domain}`, shared by all environments | Certificate per environment for the exact `app_hostname` (for example `petclinic-dev.{domain}`). Each has its own DNS validation record | Dev and prod share one zone. A shared wildcard would have both stacks write the same validation CNAME, and destroying one would break renewal for the other. Per-env certificates keep records and blast radius separate. Trade-off: no automatic coverage for new subdomains |
+| 11 | LB controller IAM policy is "managed" | Customer-managed `aws_iam_policy` (`petclinic-{env}-lb-controller-policy`) attached to the IRSA role | Matches the spec. The upstream policy has 10 statements with `Resource: "*"`: read-only Describe/Get calls, plus mutating actions (listeners, rules, target groups, security group rules, WAF association). Only some mutating statements carry a tag `Condition`, e.g. `CreateListener` and `CreateRule` do not. Those are upstream's choice. Narrowing them is a later hardening task, not part of this story |
 
 ---
 
@@ -1202,14 +1222,23 @@ Uses `aws_ecr_repository` with lifecycle policies, scan-on-push, and configurabl
 
 | Input Variable | Type | Description | Default |
 |---------------|------|-------------|---------|
-| `domain_name` | string | Domain name for hosted zone | — |
-| `tags` | map(string) | Additional tags | `{}` |
+| `project` | string | Project name | `"petclinic"` |
+| `environment` | string | Environment (dev/prod) | — |
+| `hosted_zone_id` | string | ID of the EXISTING public hosted zone (looked up, never created) | — |
+| `app_hostname` | string | Environment FQDN, e.g. `petclinic-dev.{domain}` | — |
+| `create_alb_record` | bool | Create the A alias to the ALB (false until the ingress has created the ALB) | `false` |
+| `alb_name` | string | ALB name set by the Ingress `load-balancer-name` annotation (max 32 chars) | `""` |
+| `tags` | map(string) | Additional tags (ACM certificate) | `{}` |
 
 | Output | Type | Description |
 |--------|------|-------------|
-| `zone_id` | string | Route 53 hosted zone ID |
-| `name_servers` | list(string) | NS records for delegation |
-| `certificate_arn` | string | ACM certificate ARN |
+| `zone_id` | string | Route 53 hosted zone ID (looked up) |
+| `zone_name` | string | Hosted zone domain, without trailing dot |
+| `zone_name_servers` | list(string) | NS records (must match Namecheap delegation) |
+| `certificate_arn` | string | Validated ACM wildcard certificate ARN |
+| `app_hostname` | string | Environment FQDN |
+
+Deviations from the original module signature (`domain_name`, zone created by Terraform) are listed in [Implementation Deviations](#implementation-deviations-petplat-28-to-petplat-31).
 
 ### Module: `secrets`
 

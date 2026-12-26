@@ -1,0 +1,36 @@
+# customers-service (port 8081). MySQL-backed. Waits for config-server and discovery-server.
+# Datasource URL comes from mysql.host in helm-values/{dev,prod}.yaml. Credentials come from the rds-credentials Secret.
+name: customers-service
+component: service
+image:
+  name: customers-service
+  tag: v1.0.0          # CI rewrites this on each build (commit SHA)
+service:
+  port: 8081
+springProfiles: docker,mysql
+mysql:
+  enabled: true
+config:
+  CONFIG_SERVER_URL: "http://config-server:8888"
+secrets:
+  - name: SPRING_DATASOURCE_USERNAME
+    secretName: rds-credentials
+    key: username
+  - name: SPRING_DATASOURCE_PASSWORD
+    secretName: rds-credentials
+    key: password
+initContainers:
+  - name: config-server
+    url: "http://config-server:8888/actuator/health"
+  - name: discovery-server
+    url: "http://discovery-server:8761/actuator/health"
+# Prod scaling from k8s/overlays/prod: 2 replicas, HPA 2-4 at 70% CPU, PDB minAvailable 1.
+replicaCount: 2
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 4
+  targetCPUUtilizationPercentage: 70
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1

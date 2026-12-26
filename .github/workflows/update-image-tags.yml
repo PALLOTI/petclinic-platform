@@ -1,0 +1,129 @@
+# Update image tags in helm-values/ after the application repo pushes new images (PETPLAT-50, PETPLAT-87).
+# Triggered by repository_dispatch from petclinic-platform's app repo build workflow (event type: app-image-built).
+# Commits the new tag to git so ArgoCD detects the change and deploys (dev: auto-sync, prod: manual sync).
+# No kubectl / aws eks calls here: GitOps only.
+# Spec: docs/technical-spec.md#update-image-tags-steps-update-image-tagsyml
+
+name: Update image tags
+
+on:
+  repository_dispatch:
+    types: [app-image-built]
+
+permissions:
+  contents: write
+
+# Serialize tag updates so two builds cannot race on helm-values/.
+concurrency:
+  group: update-image-tags
+  cancel-in-progress: false
+
+jobs:
+  update-tags:
+    name: Update helm-values image tags
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    env:
+      # Untrusted client_payload values are passed through env, never interpolated into run scripts.
+      PAYLOAD_SHA: ${{ github.event.client_payload.sha }}
+      PAYLOAD_SERVICES: ${{ toJSON(github.event.client_payload.services) }}
+
+    steps:
+      - name: Checkout platform repo
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Validate payload and resolve services
+        id: payload
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # Commit SHA tag: 7 lowercase hex characters (see ECR tag strategy).
+          if [[ ! "${PAYLOAD_SHA}" =~ ^[0-9a-f]{7}$ ]]; then
+            echo "::error::client_payload.sha must be 7 lowercase hex characters, got '${PAYLOAD_SHA}'"
+            exit 1
+          fi
+
+          # Accept either a JSON array or a space-separated string.
+          mapfile -t requested < <(echo "${PAYLOAD_SERVICES}" | jq -r '
+            if type == "array" then .[]
+            elif type == "string" then split(" ")[]
+            else error("services must be an array or string") end
+            | select(length > 0)')
+
+          if [[ ${#requested[@]} -eq 0 ]]; then
+            echo "::error::client_payload.services is empty"
+            exit 1
+          fi
+
+          # Allowlist: only the 8 known services may be updated.
+          allowed=(config-server discovery-server api-gateway customers-service visits-service vets-service genai-service admin-server)
+          services=()
+          for svc in "${requested[@]}"; do
+            ok=false
+            for a in "${allowed[@]}"; do
+              [[ "$svc" == "$a" ]] && ok=true
+            done
+            if [[ "$ok" != true ]]; then
+              echo "::error::unknown service '${svc}' in payload"
+              exit 1
+            fi
+            services+=("$svc")
+          done
+
+          # Deduplicate while preserving order.
+          mapfile -t services < <(printf '%s\n' "${services[@]}" | awk '!seen[$0]++')
+
+          echo "services=${services[*]}" >> "$GITHUB_OUTPUT"
+          echo "Resolved services: ${services[*]} @ ${PAYLOAD_SHA}"
+
+      - name: Install yq check
+        run: |
+          set -euo pipefail
+          yq --version
+          # The ubuntu-latest runner ships mikefarah/yq v4. Fail fast if it is a different yq.
+          yq --version | grep -q "mikefarah\|version v4" || { echo "::error::expected mikefarah yq v4"; exit 1; }
+
+      - name: Update image.tag in helm-values
+        shell: bash
+        env:
+          SHA: ${{ env.PAYLOAD_SHA }}
+          SERVICES: ${{ steps.payload.outputs.services }}
+        run: |
+          set -euo pipefail
+          for svc in ${SERVICES}; do
+            file="helm-values/${svc}.yaml"
+            if [[ ! -f "$file" ]]; then
+              echo "::error::${file} does not exist"
+              exit 1
+            fi
+            # strenv() keeps the SHA as a string and avoids shell quoting issues.
+            yq -i '.image.tag = strenv(SHA)' "$file"
+            echo "Set ${svc} image.tag=${SHA}"
+          done
+
+      - name: Commit and push
+        shell: bash
+        env:
+          SHA: ${{ env.PAYLOAD_SHA }}
+          SERVICES: ${{ steps.payload.outputs.services }}
+        run: |
+          set -euo pipefail
+          git add helm-values/
+
+          if git diff --cached --quiet; then
+            echo "helm-values already at ${SHA} for: ${SERVICES}. Nothing to commit."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "ci: update image tags to ${SHA} (${SERVICES})"
+
+          # Rebase onto the latest main in case another update landed first, then push.
+          git pull --rebase origin main
+          git push origin HEAD:main

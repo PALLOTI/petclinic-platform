@@ -1,0 +1,16 @@
+# Dev environment overrides. Merged after helm-values/{service}.yaml.
+# Matches k8s/overlays/dev: 1 replica, no HPA, no PDB, memory request 384Mi, dev RDS endpoint.
+# Namespace comes from the release (helm upgrade --install ... -n petclinic-dev), not from this file.
+environment: dev
+image:
+  registry: 389010898016.dkr.ecr.eu-central-1.amazonaws.com/petclinic-dev
+replicaCount: 1
+autoscaling:
+  enabled: false
+podDisruptionBudget:
+  enabled: false
+resources:
+  requests:
+    memory: 384Mi
+mysql:
+  host: petclinic-dev-mysql.c1iww08m2mno.eu-central-1.rds.amazonaws.com

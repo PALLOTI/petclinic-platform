@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "petclinic-service.labels" . | nindent 4 }}
+data:
+  {{- with .Values.config }}
+  {{- toYaml . | nindent 2 }}
+  {{- end }}
+  {{- if .Values.mysql.enabled }}
+  SPRING_DATASOURCE_URL: {{ printf "jdbc:mysql://%s:%v/%s" .Values.mysql.host .Values.mysql.port .Values.mysql.database | quote }}
+  {{- end }}

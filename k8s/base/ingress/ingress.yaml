@@ -1,0 +1,55 @@
+# Ingress for the API Gateway (PETPLAT-30). Spec: docs/technical-spec.md#dns-and-ingress
+#
+# TEMPLATE. Placeholders are rendered before apply; do not apply this file raw:
+#   export NAMESPACE=petclinic-dev
+#   export APP_HOSTNAME=petclinic-dev.<domain>            # terraform output dns_app_hostname
+#   export ACM_CERTIFICATE_ARN=arn:aws:acm:...            # terraform output dns_certificate_arn
+#   export ALB_SECURITY_GROUP_ID=sg-...                   # terraform output alb_sg_id
+#   export ALB_NAME=petclinic-dev-alb                     # must match dns module alb_name
+#   envsubst '${NAMESPACE} ${APP_HOSTNAME} ${ACM_CERTIFICATE_ARN} ${ALB_SECURITY_GROUP_ID} ${ALB_NAME}' \
+#     < k8s/base/ingress/ingress.yaml | kubectl apply -f -
+#
+# Design notes:
+# - ingressClassName: alb replaces the deprecated kubernetes.io/ingress.class annotation
+#   used in the spec. The IngressClass itself is created by the controller chart.
+# - target-type ip: the ALB sends traffic to pod IPs on 8080. The node SG allows this
+#   from the ALB SG (vpc module, node_app_from_alb).
+# - security-groups: uses the Terraform-managed ALB SG instead of letting the controller
+#   create its own. The controller does not manage backend SG rules here, because the
+#   node-side rule lives in Terraform.
+# - load-balancer-name: fixed name so the dns module can find the ALB with data "aws_lb".
+# - ssl-redirect: the controller adds the HTTP:80 -> HTTPS:443 redirect listener rule.
+
+
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: api-gateway
+  namespace: ${NAMESPACE}
+  labels:
+    app.kubernetes.io/name: api-gateway
+    app.kubernetes.io/part-of: petclinic
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+    alb.ingress.kubernetes.io/load-balancer-name: ${ALB_NAME}
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/security-groups: ${ALB_SECURITY_GROUP_ID}
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+    alb.ingress.kubernetes.io/certificate-arn: ${ACM_CERTIFICATE_ARN}
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/healthcheck-path: /actuator/health
+    alb.ingress.kubernetes.io/healthcheck-port: "8080"
+spec:
+  ingressClassName: alb
+  rules:
+    - host: ${APP_HOSTNAME}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: api-gateway
+                port:
+                  number: 8080

@@ -1,0 +1,28 @@
+# ExternalSecret for the OpenAI API key used by genai-service (PETPLAT-36).
+# Spec: docs/technical-spec.md#externalsecret-manifests
+#
+# TEMPLATE. Render before apply; do not apply raw:
+#   export NAMESPACE=petclinic-dev        # or petclinic-prod
+#   export ENVIRONMENT=dev                # or prod (selects petclinic/{env}/openai-api-key)
+#   envsubst '${NAMESPACE} ${ENVIRONMENT}' < k8s/base/external-secrets/openai-api-key.yaml | kubectl apply -f -
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: openai-api-key
+  namespace: ${NAMESPACE}
+  labels:
+    app.kubernetes.io/name: openai-api-key
+    app.kubernetes.io/part-of: petclinic
+    app.kubernetes.io/managed-by: Helm
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: aws-secrets-manager
+    kind: ClusterSecretStore
+  target:
+    name: openai-api-key
+    creationPolicy: Owner
+  data:
+    - secretKey: OPENAI_API_KEY
+      remoteRef:
+        key: petclinic/${ENVIRONMENT}/openai-api-key

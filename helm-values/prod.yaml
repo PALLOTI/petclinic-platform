@@ -1,0 +1,10 @@
+# Prod environment overrides. Merged after helm-values/{service}.yaml.
+# Replica counts, HPA and PDB are per service and live in the service files (they match k8s/overlays/prod).
+# Namespace comes from the release (-n petclinic-prod), not from this file.
+# Prod is ArgoCD manual sync (CLAUDE.md).
+environment: prod
+image:
+  registry: 389010898016.dkr.ecr.eu-central-1.amazonaws.com/petclinic-prod
+mysql:
+  # PLACEHOLDER: replace with the prod RDS host from `terraform output` (host only, no port) before the first prod sync.
+  host: RDS_ENDPOINT

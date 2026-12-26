@@ -1,0 +1,24 @@
+# config-server (port 8888). Spec: docs/technical-spec.md#helm-charts
+# Starts first: no init containers. No MySQL. Scaling is the prod value; dev.yaml overrides to 1 replica.
+name: config-server
+component: server
+image:
+  name: config-server
+  tag: v1.0.0          # CI rewrites this on each build (commit SHA)
+service:
+  port: 8888
+springProfiles: docker
+config:
+  GIT_REPO: "https://github.com/spring-petclinic/spring-petclinic-microservices-config"
+replicaCount: 2
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+# Matches k8s/base: readiness and liveness both use /actuator/health for this service.
+probes:
+  startup:
+    path: /actuator/health
+  readiness:
+    path: /actuator/health
+  liveness:
+    path: /actuator/health

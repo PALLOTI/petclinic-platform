@@ -1,0 +1,35 @@
+# api-gateway (port 8080). Public-facing via ALB. Waits for config-server and discovery-server.
+name: api-gateway
+component: gateway
+image:
+  name: api-gateway
+  tag: v1.0.0          # CI rewrites this on each build (commit SHA)
+service:
+  port: 8080
+springProfiles: docker
+config:
+  CONFIG_SERVER_URL: "http://config-server:8888"
+  DISCOVERY_SERVER_URL: "http://discovery-server:8761"
+initContainers:
+  - name: config-server
+    url: "http://config-server:8888/actuator/health"
+  - name: discovery-server
+    url: "http://discovery-server:8761/actuator/health"
+# Higher CPU than the other services (k8s/base/api-gateway/deployment.yaml).
+resources:
+  requests:
+    cpu: 200m
+    memory: 128Mi
+  limits:
+    cpu: 1000m
+    memory: 512Mi
+# Prod scaling from k8s/overlays/prod: 2 replicas, HPA 2-6 at 70% CPU, PDB minAvailable 1.
+replicaCount: 2
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1

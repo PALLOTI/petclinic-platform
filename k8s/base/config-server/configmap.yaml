@@ -1,0 +1,13 @@
+# Config Server ConfigMap (PETPLAT-39). Non-secret settings only.
+# GIT_REPO is the Git backend holding the shared service configuration (spec: Config Server Details).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: config-server
+  labels:
+    app.kubernetes.io/name: config-server
+    app.kubernetes.io/part-of: petclinic
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/component: server
+data:
+  GIT_REPO: "https://github.com/spring-petclinic/spring-petclinic-microservices-config"

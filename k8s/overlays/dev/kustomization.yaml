@@ -1,0 +1,53 @@
+# Dev overlay (PETPLAT-45). Spec: docs/technical-spec.md#dev-overlay-k8soverlaysdev
+# Settings are documented in k8s/overlays/README.md and map to helm-values/dev.yaml (E-16).
+#
+# Dev settings: namespace petclinic-dev, 1 replica per service (the base default), no HPA, no PDB.
+# Image repos point at petclinic-dev ECR. The tag is set by CI (IMAGE_TAG placeholder until PETPLAT-85).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: petclinic-dev
+
+resources:
+  - ../../base
+
+labels:
+  - pairs:
+      environment: dev
+    includeSelectors: false
+    includeTemplates: true
+
+images:
+  - name: ACCOUNT_ID.dkr.ecr.eu-central-1.amazonaws.com/petclinic-ENV/config-server
+    newName: 389010898016.dkr.ecr.eu-central-1.amazonaws.com/petclinic-dev/config-server
+    newTag: v1.0.0
+  - name: ACCOUNT_ID.dkr.ecr.eu-central-1.amazonaws.com/petclinic-ENV/discovery-server
+    newName: 389010898016.dkr.ecr.eu-central-1.amazonaws.com/petclinic-dev/discovery-server
+    newTag: v1.0.0
+  - name: ACCOUNT_ID.dkr.ecr.eu-central-1.amazonaws.com/petclinic-ENV/api-gateway
+    newName: 389010898016.dkr.ecr.eu-central-1.amazonaws.com/petclinic-dev/api-gateway
+    newTag: v1.0.0
+  - name: ACCOUNT_ID.dkr.ecr.eu-central-1.amazonaws.com/petclinic-ENV/customers-service
+    newName: 389010898016.dkr.ecr.eu-central-1.amazonaws.com/petclinic-dev/customers-service
+    newTag: v1.0.0
+  - name: ACCOUNT_ID.dkr.ecr.eu-central-1.amazonaws.com/petclinic-ENV/visits-service
+    newName: 389010898016.dkr.ecr.eu-central-1.amazonaws.com/petclinic-dev/visits-service
+    newTag: v1.0.0
+  - name: ACCOUNT_ID.dkr.ecr.eu-central-1.amazonaws.com/petclinic-ENV/vets-service
+    newName: 389010898016.dkr.ecr.eu-central-1.amazonaws.com/petclinic-dev/vets-service
+    newTag: v1.0.0
+  - name: ACCOUNT_ID.dkr.ecr.eu-central-1.amazonaws.com/petclinic-ENV/genai-service
+    newName: 389010898016.dkr.ecr.eu-central-1.amazonaws.com/petclinic-dev/genai-service
+    newTag: v1.0.0
+  - name: ACCOUNT_ID.dkr.ecr.eu-central-1.amazonaws.com/petclinic-ENV/admin-server
+    newName: 389010898016.dkr.ecr.eu-central-1.amazonaws.com/petclinic-dev/admin-server
+    newTag: v1.0.0
+
+patches:
+  - path: db-patch.yaml
+  - target:
+      kind: Deployment
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/memory
+        value: 384Mi

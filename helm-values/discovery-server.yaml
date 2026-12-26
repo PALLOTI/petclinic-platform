@@ -1,0 +1,18 @@
+# discovery-server (Eureka, port 8761). Starts second: waits for config-server.
+name: discovery-server
+component: server
+image:
+  name: discovery-server
+  tag: v1.0.0          # CI rewrites this on each build (commit SHA)
+service:
+  port: 8761
+springProfiles: docker
+config:
+  CONFIG_SERVER_URL: "http://config-server:8888"
+initContainers:
+  - name: config-server
+    url: "http://config-server:8888/actuator/health"
+replicaCount: 2
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1

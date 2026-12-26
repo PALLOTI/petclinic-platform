@@ -1,7 +1,7 @@
 # Petclinic Platform — Claude Code Instructions
 
 This repo contains ALL infrastructure code for deploying Spring Petclinic Microservices to AWS.
-The application repo (spring-petclinic-microservices) is READ-ONLY — never modify it.
+The application repo (spring-petclinic-microservices) is READ-ONLY — never modify it. Exception: the agent may create or edit `.github/workflows/**` and `.trivyignore` in that repo; everything else there stays read-only.
 
 ## Directory Layout
 

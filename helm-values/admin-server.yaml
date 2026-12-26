@@ -1,0 +1,18 @@
+# admin-server (Spring Boot Admin, port 9090). Waits for config-server and discovery-server.
+# Prod: 1 replica, no HPA, no PDB (k8s/overlays/prod). Component label is "admin" per k8s/base.
+name: admin-server
+component: admin
+image:
+  name: admin-server
+  tag: v1.0.0          # CI rewrites this on each build (commit SHA)
+service:
+  port: 9090
+springProfiles: docker
+config:
+  CONFIG_SERVER_URL: "http://config-server:8888"
+initContainers:
+  - name: config-server
+    url: "http://config-server:8888/actuator/health"
+  - name: discovery-server
+    url: "http://discovery-server:8761/actuator/health"
+replicaCount: 1

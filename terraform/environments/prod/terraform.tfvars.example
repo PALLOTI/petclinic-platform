@@ -1,0 +1,13 @@
+# Template for terraform/environments/prod/terraform.tfvars. Copy and adjust locally.
+environment = "prod"
+
+# Public hosted zone ID (created manually; NOT managed by Terraform).
+dns_hosted_zone_id = "Z00000000000000000000"
+# App FQDN inside that zone.
+dns_app_hostname = "petclinic.example.com"
+# Leave false for the first apply. Set true after the ingress has created the ALB.
+dns_create_alb_record = false
+
+# OpenAI API key for genai-service (PETPLAT-33). Sensitive. Placeholder only: put the real key in
+# terraform.tfvars (gitignored) or set TF_VAR_openai_api_key. Never commit the real value.
+openai_api_key = "REPLACE_ME"
