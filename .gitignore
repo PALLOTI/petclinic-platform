@@ -59,3 +59,8 @@ package-lock.json
 *.bak
 *.log
 tmp/
+
+# Saved Terraform plans can contain sensitive values
+*.plan
+*.tfplan
+plan.out
