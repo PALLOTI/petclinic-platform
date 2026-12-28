@@ -1,0 +1,93 @@
+# Alert rules (PETPLAT-58, PETPLAT-59). Spec: docs/technical-spec.md#alert-rules-prometheus
+#                                             docs/technical-spec.md#loki-alert-rules
+#
+# 1. PrometheusRule "petclinic-metric-alerts": the 5 metric alerts. Conditions, durations and severities match the spec.
+#    These are only evaluated when the Prometheus Operator is running and selecting this rule.
+#    A plain Prometheus Deployment (prometheus.yaml) does NOT read PrometheusRule objects.
+# 2. ConfigMap "loki-alert-rules": the 2 LogQL alerts. Mounted into Loki's ruler (loki.yaml).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: petclinic-metric-alerts
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: prometheus
+    app.kubernetes.io/part-of: petclinic
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/component: monitoring
+spec:
+  groups:
+    - name: petclinic-metrics
+      rules:
+        - alert: ServiceDown
+          expr: up == 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Scrape target {{ $labels.job }} is down"
+            description: "{{ $labels.instance }} has been unreachable for 1 minute."
+        - alert: HighErrorRate
+          expr: rate(http_server_requests_seconds_count{status=~"5.."}[5m]) / rate(http_server_requests_seconds_count[5m]) > 0.05
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "High 5xx error rate on {{ $labels.job }}"
+            description: "More than 5% of requests returned 5xx over 5 minutes."
+        - alert: HighLatency
+          expr: histogram_quantile(0.95, rate(http_server_requests_seconds_bucket[5m])) > 0.5
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "High p95 latency on {{ $labels.job }}"
+            description: "p95 request latency above 500ms for 5 minutes."
+        - alert: PodRestartLoop
+          expr: increase(kube_pod_container_status_restarts_total[15m]) > 3
+          for: 0m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Restart loop in {{ $labels.namespace }}/{{ $labels.pod }}"
+            description: "More than 3 container restarts in 15 minutes."
+        - alert: HighMemoryUsage
+          expr: container_memory_working_set_bytes / container_spec_memory_limit_bytes > 0.8
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "High memory usage in {{ $labels.namespace }}/{{ $labels.pod }}"
+            description: "Working set above 80% of the memory limit for 5 minutes."
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: loki-alert-rules
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: loki
+    app.kubernetes.io/part-of: petclinic
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/component: monitoring
+data:
+  petclinic-logs.yaml: |
+    groups:
+      - name: petclinic-logs
+        rules:
+          - alert: LogErrorSpike
+            expr: 'rate({namespace=~"petclinic-.*"} |= "ERROR" [5m]) > 0.5'
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "ERROR log spike in petclinic namespaces"
+              description: "ERROR lines above 0.5/s for 5 minutes."
+          - alert: JVMOutOfMemory
+            expr: 'count_over_time({namespace=~"petclinic-.*"} |= "OutOfMemoryError" [5m]) > 0'
+            for: 0m
+            labels:
+              severity: critical
+            annotations:
+              summary: "JVM OutOfMemoryError in petclinic namespaces"
+              description: "An OutOfMemoryError was logged in the last 5 minutes."

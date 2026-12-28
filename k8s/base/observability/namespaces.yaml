@@ -1,0 +1,21 @@
+# Observability namespaces (PETPLAT-55 to PETPLAT-103). Spec: docs/technical-spec.md#observability
+#
+# Cluster-scoped, so this file is NOT part of k8s/base/observability/kustomization.yaml. Apply once per cluster:
+#   kubectl apply -f k8s/base/observability/namespaces.yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels:
+    app.kubernetes.io/name: monitoring
+    app.kubernetes.io/part-of: petclinic
+    app.kubernetes.io/managed-by: Helm
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tracing
+  labels:
+    app.kubernetes.io/name: tracing
+    app.kubernetes.io/part-of: petclinic
+    app.kubernetes.io/managed-by: Helm
