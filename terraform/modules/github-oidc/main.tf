@@ -12,7 +12,7 @@ locals {
 
   # GitHub's OIDC subject claim for a branch push is
   # repo:<owner>/<repo>:ref:refs/heads/<branch>
-  app_repo_subject = "repo:${var.github_owner}/${var.app_repo_name}:ref:refs/heads/${var.app_repo_branch}"
+  app_repo_subject = "repo:${var.github_owner}@172224805/${var.app_repo_name}@1472793553:ref:refs/heads/${var.app_repo_branch}"
 
   # Whichever provider applies: the one created here, or the existing one looked up by URL.
   oidc_provider_arn = var.create_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : data.aws_iam_openid_connect_provider.github[0].arn
@@ -101,6 +101,7 @@ data "aws_iam_policy_document" "ecr_push" {
       "ecr:InitiateLayerUpload",
       "ecr:UploadLayerPart",
       "ecr:CompleteLayerUpload",
+      "ecr:BatchGetImage",
       "ecr:PutImage",
     ]
     resources = local.ecr_repository_arns
