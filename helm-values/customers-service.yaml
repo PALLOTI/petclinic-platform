@@ -4,7 +4,7 @@ name: customers-service
 component: service
 image:
   name: customers-service
-  tag: v1.0.0          # CI rewrites this on each build (commit SHA)
+  tag: 9968f75 # CI rewrites this on each build (commit SHA)
 service:
   port: 8081
 springProfiles: docker,mysql
